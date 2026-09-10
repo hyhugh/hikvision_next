@@ -64,6 +64,7 @@ class HikvisionDevice(ISAPIClient):
         super().__init__(host, username, password, verify_ssl, rtsp_port_forced, session)
 
         self.events_info: list[EventInfo] = []
+        self.device_id: str | None = None
 
     async def init_coordinators(self):
         """Initialize coordinators."""
@@ -111,7 +112,7 @@ class HikvisionDevice(ISAPIClient):
                 model=camera_info.model,
                 name=camera_info.name,
                 sw_version=camera_info.firmware if is_ip_camera else "Unknown",
-                via_device=(DOMAIN, self.device_info.serial_no) if self.device_info.is_nvr else None,
+                via_device_id=self.device_id if self.device_info.is_nvr else None,
             )
 
     def get_device_event_capabilities(
