@@ -85,3 +85,108 @@ async def test_update_notification_hosts_from_ipaddress_to_hostname(mock_isapi):
     await isapi.set_alarm_server("https://ha.hostname.domain", "/api/hikvision")
 
     assert endpoint.called
+
+
+def test_parse_event_notification_event_state_and_backward_compat():
+    """Test eventState parsing and AlertInfo default backward compatibility."""
+    from custom_components.hikvision_next.isapi import AlertInfo, ISAPIClient
+
+    # AlertInfo backward compatibility (default event_state="active")
+    legacy_alert = AlertInfo(1, 0, "motiondetection")
+    assert legacy_alert.event_state == "active"
+
+    # Case-insensitive eventState parsing
+    for raw_state, expected in [
+        ("active", "active"),
+        ("Active", "active"),
+        ("INACTIVE", "inactive"),
+        ("  inactive  ", "inactive"),
+    ]:
+        xml = f"""
+        <EventNotificationAlert version="2.0" xmlns="http://www.hikvision.com/ver20/XMLSchema">
+            <channelID>1</channelID>
+            <eventType>VMD</eventType>
+            <eventState>{raw_state}</eventState>
+        </EventNotificationAlert>
+        """
+        alert = ISAPIClient.parse_event_notification(xml)
+        assert alert.event_id == "motiondetection"
+        assert alert.event_state == expected
+
+    # Missing eventState defaults to "active"
+    xml_no_state = """
+    <EventNotificationAlert version="2.0" xmlns="http://www.hikvision.com/ver20/XMLSchema">
+        <channelID>1</channelID>
+        <eventType>linedetection</eventType>
+    </EventNotificationAlert>
+    """
+    alert = ISAPIClient.parse_event_notification(xml_no_state)
+    assert alert.event_state == "active"
+
+
+def test_parse_event_notification_multi_region_and_malformed():
+    """Test DetectionRegionEntry list handling and malformed/missing regionID resilience."""
+    from custom_components.hikvision_next.isapi import ISAPIClient
+
+    # Multiple DetectionRegionEntry items (xmltodict produces a list)
+    multi_xml = """
+    <EventNotificationAlert version="2.0" xmlns="http://www.hikvision.com/ver20/XMLSchema">
+        <channelID>2</channelID>
+        <eventType>fielddetection</eventType>
+        <eventState>active</eventState>
+        <DetectionRegionList>
+            <DetectionRegionEntry>
+                <regionID>3</regionID>
+                <detectionTarget>human</detectionTarget>
+            </DetectionRegionEntry>
+            <DetectionRegionEntry>
+                <regionID>4</regionID>
+                <detectionTarget>vehicle</detectionTarget>
+            </DetectionRegionEntry>
+        </DetectionRegionList>
+    </EventNotificationAlert>
+    """
+    alert = ISAPIClient.parse_event_notification(multi_xml)
+    assert alert.channel_id == 2
+    assert alert.event_id == "fielddetection"
+    assert alert.detection_target == "human"
+    assert alert.region_id == 3
+
+    # Malformed regionID & missing detectionTarget on first entry, valid on second
+    malformed_xml = """
+    <EventNotificationAlert version="2.0" xmlns="http://www.hikvision.com/ver20/XMLSchema">
+        <channelID>2</channelID>
+        <eventType>linedetection</eventType>
+        <eventState>active</eventState>
+        <DetectionRegionList>
+            <DetectionRegionEntry>
+                <regionID>not-a-number</regionID>
+                <detectionTarget></detectionTarget>
+            </DetectionRegionEntry>
+            <DetectionRegionEntry>
+                <regionID>7</regionID>
+                <detectionTarget>vehicle</detectionTarget>
+            </DetectionRegionEntry>
+        </DetectionRegionList>
+    </EventNotificationAlert>
+    """
+    alert = ISAPIClient.parse_event_notification(malformed_xml)
+    assert alert.detection_target == "vehicle"
+    assert alert.region_id == 7
+
+    # Single entry with malformed regionID and no detectionTarget
+    single_bad_xml = """
+    <EventNotificationAlert version="2.0" xmlns="http://www.hikvision.com/ver20/XMLSchema">
+        <channelID>1</channelID>
+        <eventType>motiondetection</eventType>
+        <eventState>active</eventState>
+        <DetectionRegionList>
+            <DetectionRegionEntry>
+                <regionID>bad</regionID>
+            </DetectionRegionEntry>
+        </DetectionRegionList>
+    </EventNotificationAlert>
+    """
+    alert = ISAPIClient.parse_event_notification(single_bad_xml)
+    assert alert.detection_target is None
+    assert alert.region_id == 0

@@ -188,3 +188,41 @@ async def test_async_setup_entry_nvr_outside_network(hass: HomeAssistant, init_i
     await hass.async_block_till_done()
 
     assert not hass.data.get(DOMAIN)
+
+
+@pytest.mark.parametrize("init_integration", ["DS-7608NXI-I2"], indirect=True)
+async def test_hass_device_info_via_device_feature_detection(
+    hass: HomeAssistant, init_integration: MockConfigEntry, monkeypatch
+) -> None:
+    """Test hass_device_info selects via_device_id on HA 2026.11+ and via_device on older HA."""
+    from custom_components.hikvision_next import hikvision_device as hd_mod
+
+    device: HikvisionDevice = init_integration.runtime_data
+    assert device.device_info.is_nvr is True
+    assert device.device_id is not None
+
+    # Legacy HA (< 2026.11): uses via_device tuple
+    monkeypatch.setattr(hd_mod, "_USE_VIA_DEVICE_ID", False)
+    info_legacy = device.hass_device_info(camera_id=1)
+    assert info_legacy["via_device"] == (DOMAIN, device.device_info.serial_no)
+    assert "via_device_id" not in info_legacy
+
+    # HA 2026.11+: uses via_device_id kwarg in DeviceInfo(...) constructor without dict subscripting
+    captured_kwargs = {}
+
+    def fake_device_info(**kwargs):
+        captured_kwargs.clear()
+        captured_kwargs.update(kwargs)
+        return kwargs
+
+    monkeypatch.setattr(hd_mod, "_USE_VIA_DEVICE_ID", True)
+    monkeypatch.setattr(hd_mod, "DeviceInfo", fake_device_info)
+    device.hass_device_info(camera_id=1)
+    assert captured_kwargs["via_device_id"] == device.device_id
+    assert "via_device" not in captured_kwargs
+
+    # Non-NVR (standalone IPC) omits both via_device_id and via_device
+    device.device_info.is_nvr = False
+    device.hass_device_info(camera_id=1)
+    assert "via_device_id" not in captured_kwargs
+    assert "via_device" not in captured_kwargs

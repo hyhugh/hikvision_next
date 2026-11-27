@@ -191,3 +191,47 @@ async def test_reauth(hass, mock_isapi, mock_config_entry: MockConfigEntry):
     assert result["reason"] == "reauth_successful"
     assert mock_config_entry.data[CONF_USERNAME] == TEST_CONFIG[CONF_USERNAME]
     assert mock_config_entry.data[CONF_PASSWORD] == TEST_CONFIG[CONF_PASSWORD]
+
+
+@pytest.mark.parametrize("init_integration", ["DS-7608NXI-I2"], indirect=True)
+async def test_options_flow_event_hold_seconds(
+    hass: HomeAssistant, init_integration: MockConfigEntry
+) -> None:
+    """Test options flow updates event_hold_seconds and enforces range bounds."""
+    import voluptuous as vol
+    from custom_components.hikvision_next.const import (
+        CONF_EVENT_HOLD_SECONDS,
+        DEFAULT_EVENT_HOLD_SECONDS,
+    )
+
+    entry = init_integration
+    device = entry.runtime_data
+    assert device.event_hold_seconds == DEFAULT_EVENT_HOLD_SECONDS
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "init"
+
+    # Out-of-range low (< 3)
+    with pytest.raises(vol.Invalid):
+        await hass.config_entries.options.async_configure(
+            result["flow_id"],
+            user_input={CONF_EVENT_HOLD_SECONDS: 2},
+        )
+
+    # Out-of-range high (> 120)
+    with pytest.raises(vol.Invalid):
+        await hass.config_entries.options.async_configure(
+            result["flow_id"],
+            user_input={CONF_EVENT_HOLD_SECONDS: 121},
+        )
+
+    # Valid value
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        user_input={CONF_EVENT_HOLD_SECONDS: 30},
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options[CONF_EVENT_HOLD_SECONDS] == 30
+    # Reflected dynamically on the live device without reload
+    assert device.event_hold_seconds == 30

@@ -17,7 +17,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_registry import async_get
 from homeassistant.util import slugify
 
-from .const import ALARM_SERVER_PATH, DOMAIN, HIKVISION_EVENT
+from .const import ACTIVITY_EVENT_IDS, ALARM_SERVER_PATH, DOMAIN, HIKVISION_EVENT
 from .hikvision_device import HikvisionDevice
 from .isapi import AlertInfo, IPCamera, ISAPIClient
 from .isapi.const import EVENT_IO
@@ -171,6 +171,14 @@ class EventNotificationsView(HomeAssistantView):
 
         _LOGGER.debug("Alert: %s", alert)
 
+        if alert.event_state == "inactive":
+            _LOGGER.debug(
+                "Ignoring inactive alert for channel %s event %s",
+                alert.channel_id,
+                alert.event_id,
+            )
+            return
+
         serial_no = self.device.device_info.serial_no.lower()
 
         device_id_param = f"_{alert.channel_id}" if alert.channel_id != 0 and alert.event_id != EVENT_IO else ""
@@ -179,15 +187,35 @@ class EventNotificationsView(HomeAssistantView):
 
         _LOGGER.debug("UNIQUE_ID: %s", unique_id)
 
-        entity_registry = async_get(self.hass)
-        entity_id = entity_registry.async_get_entity_id(Platform.BINARY_SENSOR, DOMAIN, unique_id)
-        if entity_id:
-            entity = self.hass.states.get(entity_id)
-            if entity:
-                self.hass.states.async_set(entity_id, STATE_ON, entity.attributes)
-                self.fire_hass_event(alert)
-            return
-        raise ValueError(f"Entity not found {entity_id}")
+        event_sensor_found = False
+        handled = False
+
+        if sensor := self.device.event_sensors.get(unique_id):
+            event_sensor_found = True
+            sensor.async_handle_alert(alert)
+            handled = True
+        else:
+            entity_registry = async_get(self.hass)
+            entity_id = entity_registry.async_get_entity_id(Platform.BINARY_SENSOR, DOMAIN, unique_id)
+            if entity_id:
+                event_sensor_found = True
+                entity = self.hass.states.get(entity_id)
+                if entity:
+                    self.hass.states.async_set(entity_id, STATE_ON, entity.attributes)
+                    handled = True
+
+        activity_sensor_found = False
+        if alert.event_id in ACTIVITY_EVENT_IDS:
+            if activity_sensor := self.device.activity_sensors.get(alert.channel_id):
+                activity_sensor_found = True
+                activity_sensor.async_handle_alert(alert)
+                handled = True
+
+        if not event_sensor_found and not activity_sensor_found:
+            raise ValueError(f"Entity not found {unique_id}")
+
+        if handled:
+            self.fire_hass_event(alert)
 
     def fire_hass_event(self, alert: AlertInfo):
         """Fire HASS event."""
@@ -200,6 +228,7 @@ class EventNotificationsView(HomeAssistantView):
             "io_port_id": alert.io_port_id,
             "camera_name": camera_name,
             "event_id": alert.event_id,
+            "event_state": alert.event_state,
         }
         if alert.detection_target:
             message["detection_target"] = alert.detection_target

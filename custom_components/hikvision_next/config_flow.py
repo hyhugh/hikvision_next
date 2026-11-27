@@ -14,14 +14,20 @@ from homeassistant.config_entries import (
     SOURCE_RECONFIGURE,
     ConfigFlow,
     ConfigFlowResult,
+    OptionsFlow,
 )
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_USERNAME, CONF_VERIFY_SSL
+from homeassistant.core import callback
 
 from . import HikvisionConfigEntry
 from .const import (
     CONF_ALARM_SERVER_HOST,
+    CONF_EVENT_HOLD_SECONDS,
     CONF_SET_ALARM_SERVER,
+    DEFAULT_EVENT_HOLD_SECONDS,
     DOMAIN,
+    MAX_EVENT_HOLD_SECONDS,
+    MIN_EVENT_HOLD_SECONDS,
     RTSP_PORT_FORCED,
 )
 from .hikvision_device import HikvisionDevice
@@ -114,3 +120,35 @@ class HikvisionConfigFlow(ConfigFlow, domain=DOMAIN):
         """Perform reauth upon an authorization error."""
         self._entry = self._get_reauth_entry()
         return await self.async_step_user()
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: HikvisionConfigEntry) -> HikvisionOptionsFlow:
+        """Create the options flow."""
+        return HikvisionOptionsFlow()
+
+
+class HikvisionOptionsFlow(OptionsFlow):
+    """Handle options flow for Hikvision Next."""
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Manage the options."""
+        if user_input is not None:
+            return self.async_create_entry(data=user_input)
+
+        current_hold = self.config_entry.options.get(
+            CONF_EVENT_HOLD_SECONDS,
+            DEFAULT_EVENT_HOLD_SECONDS,
+        )
+        schema = vol.Schema(
+            {
+                vol.Required(
+                    CONF_EVENT_HOLD_SECONDS,
+                    default=current_hold,
+                ): vol.All(
+                    vol.Coerce(int),
+                    vol.Range(min=MIN_EVENT_HOLD_SECONDS, max=MAX_EVENT_HOLD_SECONDS),
+                ),
+            }
+        )
+        return self.async_show_form(step_id="init", data_schema=schema)

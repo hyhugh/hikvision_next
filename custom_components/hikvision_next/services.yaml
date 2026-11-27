@@ -150,3 +150,84 @@ extract_nvr_clip_by_time:
       example: "/media/hikvision_next/recordings/front_door.mp4"
       selector:
         text:
+
+capture_ai_media:
+  name: Capture AI media
+  description: Capture JPEG frames and an optional low-FPS MP4 clip in a single FFmpeg pass for AI analysis and notifications.
+  target:
+    entity:
+      domain: camera
+      integration: hikvision_next
+  fields:
+    output_dir:
+      required: false
+      name: Output directory
+      description: Directory under /media where captured frames and video are saved.
+      default: "/media/camera"
+      selector:
+        text:
+    prefix:
+      required: false
+      name: Filename prefix
+      description: Optional filename prefix. Defaults to alert_{camera_id}_{YYYYMMDDHHMMSS}_{rand6}.
+      selector:
+        text:
+    duration:
+      required: false
+      name: Duration
+      description: Capture duration in seconds.
+      default: 5
+      selector:
+        number:
+          min: 1
+          max: 30
+          unit_of_measurement: s
+    frame_fps:
+      required: false
+      name: Frame FPS
+      description: Frame extraction rate in frames per second.
+      default: 1.0
+      selector:
+        number:
+          min: 0.2
+          max: 4.0
+          step: 0.1
+    frame_height:
+      required: false
+      name: Frame height
+      description: Output height in pixels for JPEG frames (aspect ratio preserved).
+      default: 640
+      selector:
+        number:
+          min: 240
+          max: 1080
+          unit_of_measurement: px
+    video_fps:
+      required: false
+      name: Video FPS
+      description: Output MP4 frame rate (set to 0 for frames-only mode).
+      default: 2.0
+      selector:
+        number:
+          min: 0
+          max: 15
+          step: 0.5
+    video_height:
+      required: false
+      name: Video height
+      description: Output height in pixels for the MP4 clip (aspect ratio preserved).
+      default: 720
+      selector:
+        number:
+          min: 240
+          max: 1080
+          unit_of_measurement: px
+    timeout:
+      required: false
+      name: Timeout
+      description: Hard timeout in seconds before force-killing FFmpeg (defaults to duration + 20).
+      selector:
+        number:
+          min: 5
+          max: 90
+          unit_of_measurement: s

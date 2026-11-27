@@ -676,10 +676,35 @@ class ISAPIClient:
         # <EventNotificationAlert version="2.0"
         mac = alert.get("macAddress")
 
-        detection_target = deep_get(alert, "DetectionRegionList.DetectionRegionEntry.detectionTarget")
-        region_id = int(deep_get(alert, "DetectionRegionList.DetectionRegionEntry.regionID", 0))
+        raw_event_state = alert.get("eventState")
+        event_state = (str(raw_event_state).strip().lower() if raw_event_state is not None else "") or "active"
 
-        if not EVENTS[event_id]:
+        detection_target = None
+        region_id = 0
+        region_entries = deep_get(alert, "DetectionRegionList.DetectionRegionEntry")
+        if isinstance(region_entries, dict):
+            region_entries = [region_entries]
+        elif not isinstance(region_entries, list):
+            region_entries = []
+
+        for entry in region_entries:
+            if not isinstance(entry, dict):
+                continue
+            if detection_target is None:
+                raw_target = entry.get("detectionTarget")
+                if isinstance(raw_target, str) and raw_target.strip():
+                    detection_target = raw_target.strip()
+            if region_id == 0:
+                raw_region = entry.get("regionID")
+                if raw_region is not None:
+                    try:
+                        region_id = int(raw_region)
+                    except (TypeError, ValueError):
+                        pass
+            if detection_target is not None and region_id != 0:
+                break
+
+        if not EVENTS.get(event_id):
             raise ValueError(f"Unsupported event {event_id}")
 
         return AlertInfo(
@@ -690,6 +715,7 @@ class ISAPIClient:
             mac,
             region_id,
             detection_target,
+            event_state,
         )
 
     async def get_camera_image(

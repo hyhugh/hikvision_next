@@ -13,5 +13,26 @@
       "insufficient_permission": "[%key:common::config_flow::error::insufficient_permission%]",
       "unknown": "[%key:common::config_flow::error::unknown%]"
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Hikvision Next Options",
+        "description": "Configure event sensor behavior.",
+        "data": {
+          "event_hold_seconds": "Event hold duration (seconds)"
+        },
+        "data_description": {
+          "event_hold_seconds": "How long event and activity binary sensors stay on after the last alert notification (3-120 seconds)."
+        }
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "activity": {
+        "name": "Activity"
+      }
+    }
   }
 }

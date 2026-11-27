@@ -1,7 +1,10 @@
 "ISAPI client for Home Assistant integration."
 
+from __future__ import annotations
+
+import inspect
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import httpx
 
@@ -16,10 +19,14 @@ from homeassistant.util import slugify
 from .const import (
     ALARM_SERVER_PATH,
     CONF_ALARM_SERVER_HOST,
+    CONF_EVENT_HOLD_SECONDS,
     CONF_SET_ALARM_SERVER,
+    DEFAULT_EVENT_HOLD_SECONDS,
     DOMAIN,
     EVENTS,
     EVENTS_COORDINATOR,
+    MAX_EVENT_HOLD_SECONDS,
+    MIN_EVENT_HOLD_SECONDS,
     RTSP_PORT_FORCED,
     SECONDARY_COORDINATOR,
 )
@@ -33,7 +40,21 @@ from .isapi import (
 )
 from .isapi.const import EVENT_IO
 
+if TYPE_CHECKING:
+    from .binary_sensor import CameraActivityBinarySensor, EventBinarySensor
+
 _LOGGER = logging.getLogger(__name__)
+
+
+def _supports_via_device_id() -> bool:
+    """Detect whether this Home Assistant version uses DeviceInfo(via_device_id=...)."""
+    try:
+        return "via_device_id" in inspect.signature(dr.DeviceRegistry.async_get_or_create).parameters
+    except (TypeError, ValueError):
+        return False
+
+
+_USE_VIA_DEVICE_ID = _supports_via_device_id()
 
 
 class HikvisionDevice(ISAPIClient):
@@ -65,6 +86,20 @@ class HikvisionDevice(ISAPIClient):
 
         self.events_info: list[EventInfo] = []
         self.device_id: str | None = None
+        self.event_sensors: dict[str, EventBinarySensor] = {}
+        self.activity_sensors: dict[int, CameraActivityBinarySensor] = {}
+
+    @property
+    def event_hold_seconds(self) -> int:
+        """Return configured hold window for event and activity binary sensors."""
+        if self.entry is None:
+            return DEFAULT_EVENT_HOLD_SECONDS
+        value = self.entry.options.get(CONF_EVENT_HOLD_SECONDS, DEFAULT_EVENT_HOLD_SECONDS)
+        try:
+            seconds = int(value)
+        except (TypeError, ValueError):
+            return DEFAULT_EVENT_HOLD_SECONDS
+        return max(MIN_EVENT_HOLD_SECONDS, min(MAX_EVENT_HOLD_SECONDS, seconds))
 
     async def init_coordinators(self):
         """Initialize coordinators."""
@@ -106,13 +141,20 @@ class HikvisionDevice(ISAPIClient):
             camera_info = self.get_camera_by_id(camera_id)
             is_ip_camera = isinstance(camera_info, IPCamera)
 
+            via_kwargs: dict[str, Any] = {}
+            if self.device_info.is_nvr:
+                if _USE_VIA_DEVICE_ID:
+                    via_kwargs["via_device_id"] = self.device_id
+                else:
+                    via_kwargs["via_device"] = (DOMAIN, self.device_info.serial_no)
+
             return DeviceInfo(
                 manufacturer=self.device_info.manufacturer,
                 identifiers={(DOMAIN, camera_info.serial_no)},
                 model=camera_info.model,
                 name=camera_info.name,
                 sw_version=camera_info.firmware if is_ip_camera else "Unknown",
-                via_device_id=self.device_id if self.device_info.is_nvr else None,
+                **via_kwargs,
             )
 
     def get_device_event_capabilities(
