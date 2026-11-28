@@ -202,6 +202,13 @@ capture_ai_media:
           min: 240
           max: 1080
           unit_of_measurement: px
+    fold_panoramic:
+      required: false
+      name: Fold panoramic frames
+      description: Stack the left 55% of each JPEG frame above the right 55% (near-square layout for better VLM detail on 180-degree cameras; MP4 stays widescreen).
+      default: false
+      selector:
+        boolean:
     video_fps:
       required: false
       name: Video FPS

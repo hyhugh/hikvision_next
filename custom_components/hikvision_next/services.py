@@ -85,6 +85,7 @@ ACTION_CAPTURE_AI_MEDIA_SCHEMA = cv.make_entity_service_schema(
         vol.Optional("duration", default=5): vol.All(vol.Coerce(int), vol.Range(min=1, max=30)),
         vol.Optional("frame_fps", default=1.0): vol.All(vol.Coerce(float), vol.Range(min=0.2, max=4.0)),
         vol.Optional("frame_height", default=640): vol.All(vol.Coerce(int), vol.Range(min=240, max=1080)),
+        vol.Optional("fold_panoramic", default=False): cv.boolean,
         vol.Optional("video_fps", default=2.0): vol.All(vol.Coerce(float), vol.Range(min=0.0, max=15.0)),
         vol.Optional("video_height", default=720): vol.All(vol.Coerce(int), vol.Range(min=240, max=1080)),
         vol.Optional("timeout"): vol.All(vol.Coerce(int), vol.Range(min=5, max=90)),
@@ -687,6 +688,7 @@ def setup_services(hass: HomeAssistant) -> None:
         duration: int = call.data["duration"]
         frame_fps: float = call.data["frame_fps"]
         frame_height: int = call.data["frame_height"]
+        fold_panoramic: bool = call.data["fold_panoramic"]
         video_fps: float = call.data["video_fps"]
         video_height: int = call.data["video_height"]
         timeout: int = call.data.get("timeout") or min(90, max(5, duration + 20))
@@ -699,6 +701,15 @@ def setup_services(hass: HomeAssistant) -> None:
         frame_pattern = str(resolved_output_dir / f"{prefix}_%02d.jpg")
         default_video_path = resolved_output_dir / f"{prefix}_2fps.mp4"
         video_file_path: Path | None = default_video_path if video_fps > 0 else None
+
+        frame_vf = f"setpts=PTS-STARTPTS,fps={frame_fps}:round=down,scale=-2:{frame_height}"
+        if fold_panoramic:
+            frame_vf = (
+                f"{frame_vf},split[l][r];"
+                "[l]crop=floor(iw*0.55/2)*2:ih:0:0[lt];"
+                "[r]crop=floor(iw*0.55/2)*2:ih:iw-floor(iw*0.55/2)*2:0[rb];"
+                "[lt][rb]vstack=inputs=2"
+            )
 
         args = [
             ffmpeg_bin,
@@ -728,7 +739,7 @@ def setup_services(hass: HomeAssistant) -> None:
             "-t",
             str(duration),
             "-vf",
-            f"setpts=PTS-STARTPTS,fps={frame_fps}:round=down,scale=-2:{frame_height}",
+            frame_vf,
             "-q:v",
             "3",
             frame_pattern,

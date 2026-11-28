@@ -386,6 +386,32 @@ async def test_capture_ai_media_success_with_mp4_and_frames_only(
     assert "libx264" not in args2
     assert not any(a.endswith(".mp4") for a in args2)
 
+    # Mode 3: fold_panoramic=True folds AI JPEGs into 2-row Left-over-Right while keeping MP4 widescreen
+    captured_args.clear()
+    with (
+        patch("asyncio.create_subprocess_exec", side_effect=fake_exec),
+        patch("shutil.which", return_value="/usr/bin/ffmpeg"),
+    ):
+        resp3 = await hass.services.async_call(
+            DOMAIN,
+            ACTION_CAPTURE_AI_MEDIA,
+            {
+                ATTR_ENTITY_ID: entity_id,
+                "output_dir": str(out_dir),
+                "prefix": "fold_test_1",
+                "frame_fps": 2,
+                "frame_height": 720,
+                "fold_panoramic": True,
+            },
+            blocking=True,
+            return_response=True,
+        )
+
+    assert resp3["ok"] is True
+    args3 = list(captured_args[0])
+    assert any("split[l][r]" in a and "vstack=inputs=2" in a for a in args3)
+    assert "setpts=PTS-STARTPTS,fps=2.0:round=down,scale=-2:720" in args3
+
 
 @respx.mock
 @pytest.mark.parametrize("init_integration", ["DS-7608NXI-I2"], indirect=True)
