@@ -155,7 +155,7 @@ async def test_extract_nvr_clip_by_time_flush_wait_and_clamp(
     fixed_now = datetime.datetime(2026, 11, 27, 12, 0, 0, tzinfo=datetime.timezone.utc)
     caplog.set_level(logging.DEBUG)
 
-    # Case 1: end_dt is 10s in the future -> sleeps min(15, 35) = 15s, then clamps if now didn't advance
+    # Case 1: end_dt is 10s in the future -> sleeps min(30, 45) = 30s, then clamps if now didn't advance
     sleep_calls = []
 
     async def fake_sleep(seconds):
@@ -187,23 +187,23 @@ async def test_extract_nvr_clip_by_time_flush_wait_and_clamp(
                 "start_time": (fixed_now - datetime.timedelta(seconds=20)).isoformat(),
                 "end_time": (fixed_now + datetime.timedelta(seconds=5)).isoformat(),
                 "pre_buffer": 10,
-                "post_buffer": 5,  # end_dt = fixed_now + 10s -> wait_needed = 15s
+                "post_buffer": 5,  # end_dt = fixed_now + 10s -> wait_needed = 30s
             },
             blocking=True,
         )
         await hass.async_block_till_done()
 
-    # First sleep is the 15s flush wait (followed by retry sleeps of 5s)
-    assert sleep_calls[0] == pytest.approx(15.0)
+    # First sleep is the 30s flush wait (followed by retry sleeps of 10s)
+    assert sleep_calls[0] == pytest.approx(30.0)
     assert mock_exec.called
     args = mock_exec.call_args[0]
-    # Clamped end_dt = fixed_now - 5s, start_dt = fixed_now - 30s -> duration = 25s
+    # Clamped end_dt = fixed_now - 20s, start_dt = fixed_now - 30s -> duration = 10s
     assert "-t" in args
-    assert args[args.index("-t") + 1] == "25"
+    assert args[args.index("-t") + 1] == "10"
     assert "u1:%2A%2A%2A@" not in caplog.text
     assert "rtsp://[REDACTED]@1.0.0.255:10554" in caplog.text
 
-    # Case 2: end_dt far in future (+60s) and start_dt >= fixed_now -> caps sleep at 35s and aborts cleanly (duration <= 0)
+    # Case 2: end_dt far in future (+60s) and start_dt >= fixed_now -> caps sleep at 45s and aborts cleanly (duration <= 0)
     sleep_calls.clear()
     with (
         patch("custom_components.hikvision_next.services.dt_util.now", return_value=fixed_now),
@@ -220,13 +220,13 @@ async def test_extract_nvr_clip_by_time_flush_wait_and_clamp(
                 "start_time": (fixed_now + datetime.timedelta(seconds=5)).isoformat(),
                 "end_time": (fixed_now + datetime.timedelta(seconds=40)).isoformat(),
                 "pre_buffer": 0,
-                "post_buffer": 20,  # end_dt = fixed_now + 60s -> wait_needed = 65s -> capped at 35s
+                "post_buffer": 20,  # end_dt = fixed_now + 60s -> wait_needed = 80s -> capped at 45s
             },
             blocking=True,
         )
         await hass.async_block_till_done()
 
-    assert [s for s in sleep_calls if s > 0] == [35]
+    assert [s for s in sleep_calls if s > 0] == [45]
     assert not mock_exec.called
 
     # Case 3: end_dt safely in the past (20s ago) -> no flush wait, no clamping
@@ -351,8 +351,10 @@ async def test_capture_ai_media_success_with_mp4_and_frames_only(
     assert args.count("0:v:0") == 2
     assert args.count("-sn") == 2
     assert args.count("-dn") == 2
-    assert "fps=1.0,scale=-2:640" in args
-    assert "fps=2.0,scale=-2:720" in args
+    assert "nobuffer" in args
+    assert "500000" in args
+    assert "setpts=PTS-STARTPTS,fps=1.0:round=down,scale=-2:640" in args
+    assert "setpts=PTS-STARTPTS,fps=2.0:round=down,scale=-2:720" in args
     assert "libx264" in args
     assert "+faststart" in args
     assert any(a.endswith("_2fps.mp4") for a in args)

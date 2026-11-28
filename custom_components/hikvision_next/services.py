@@ -43,8 +43,8 @@ from .isapi import ISAPIForbiddenError, ISAPIUnauthorizedError
 
 _LOGGER = logging.getLogger(__name__)
 
-NVR_FLUSH_MARGIN_SECONDS = 5
-NVR_MAX_FLUSH_WAIT_SECONDS = 35
+NVR_FLUSH_MARGIN_SECONDS = 20
+NVR_MAX_FLUSH_WAIT_SECONDS = 45
 MAX_STDERR_LOG_CHARS = 1500
 CAPTURE_MEDIA_ALLOWED_ROOTS: tuple[str, ...] = ("/media",)
 
@@ -435,6 +435,9 @@ def setup_services(hass: HomeAssistant) -> None:
             tmp_filename = f"{filename}.tmp"
             args = [
                 ffmpeg_bin,
+                "-hide_banner",
+                "-loglevel",
+                "error",
                 "-y",
                 "-rtsp_transport",
                 "tcp",
@@ -586,6 +589,9 @@ def setup_services(hass: HomeAssistant) -> None:
                     playback_url = _build_playback_url(device, stream_info, start_dt, effective_end_dt)
                     args = [
                         ffmpeg_bin,
+                        "-hide_banner",
+                        "-loglevel",
+                        "error",
                         "-y",
                         "-rtsp_transport",
                         "tcp",
@@ -635,7 +641,7 @@ def setup_services(hass: HomeAssistant) -> None:
                             if success:
                                 break
                             if attempt < max_retries - 1:
-                                await asyncio.sleep(5)
+                                await asyncio.sleep(10)
                         else:
                             _LOGGER.error(
                                 "NVR clip extraction ultimately failed for %s after %s attempts.",
@@ -696,7 +702,16 @@ def setup_services(hass: HomeAssistant) -> None:
 
         args = [
             ffmpeg_bin,
+            "-hide_banner",
+            "-loglevel",
+            "error",
             "-y",
+            "-fflags",
+            "nobuffer",
+            "-probesize",
+            "500000",
+            "-analyzeduration",
+            "500000",
             "-rtsp_transport",
             "tcp",
             "-rtsp_flags",
@@ -713,7 +728,7 @@ def setup_services(hass: HomeAssistant) -> None:
             "-t",
             str(duration),
             "-vf",
-            f"fps={frame_fps},scale=-2:{frame_height}",
+            f"setpts=PTS-STARTPTS,fps={frame_fps}:round=down,scale=-2:{frame_height}",
             "-q:v",
             "3",
             frame_pattern,
@@ -729,7 +744,7 @@ def setup_services(hass: HomeAssistant) -> None:
                     "-t",
                     str(duration),
                     "-vf",
-                    f"fps={video_fps},scale=-2:{video_height}",
+                    f"setpts=PTS-STARTPTS,fps={video_fps}:round=down,scale=-2:{video_height}",
                     "-c:v",
                     "libx264",
                     "-preset",
