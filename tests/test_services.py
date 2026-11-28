@@ -351,8 +351,9 @@ async def test_capture_ai_media_success_with_mp4_and_frames_only(
     assert args.count("0:v:0") == 2
     assert args.count("-sn") == 2
     assert args.count("-dn") == 2
-    assert "nobuffer" in args
-    assert "500000" in args
+    assert "+discardcorrupt" in args
+    assert "-showall" in args
+    assert "nobuffer" not in args
     assert "setpts=PTS-STARTPTS,fps=1.0:round=down,scale=-2:640" in args
     assert "setpts=PTS-STARTPTS,fps=2.0:round=down,scale=-2:720" in args
     assert "libx264" in args
